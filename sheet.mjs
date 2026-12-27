@@ -52,6 +52,18 @@ function islamic(rows) {
 
 const lastSunday = (y, m) => { const d = new Date(Date.UTC(y, m + 1, 0)); return d.getTime() - d.getUTCDay() * DAY; };
 
+// Start times drift smoothly, so a time that sticks out from the days beside it is a misread digit
+function checkSmooth(days, jump) {
+  const list = Object.keys(days);
+  for (let i = 1; i < list.length - 1; i++) {
+    if (list[i] === jump || list[i + 1] === jump) continue;
+    for (const [k, limit] of [[1, 7], [3, 3], [4, 3], [5, 3], [7, 3], [9, 3]]) {
+      const [a, b, c] = [i - 1, i, i + 1].map(j => days[list[j]][k]);
+      if (Math.abs(b - (a + c) / 2) > limit) throw new Error(`${list[i]} ${COLS[k - 1]}: out of line with the days beside it`);
+    }
+  }
+}
+
 export function parseSheet(raw, uploaded) {
   const start = findStart(raw, uploaded), end = start + (raw.rows.length - 1) * DAY, hijri = islamic(raw.rows);
   const T = "(\\d{1,2}[:.]\\d{2})\\s*PM";
@@ -89,14 +101,49 @@ export function parseSheet(raw, uploaded) {
     days[date] = [hijri[i], ...COLS.map(c => d[c]), zuhrJ, friday ? f.speech : 0];
     prev = d;
   });
-  // Start times drift smoothly, so a time that sticks out from the days beside it is a misread digit
-  const list = Object.keys(days), jump = change && iso(change);
-  for (let i = 1; i < list.length - 1; i++) {
-    if (list[i] === jump || list[i + 1] === jump) continue;
-    for (const [k, limit] of [[1, 7], [3, 3], [4, 3], [5, 3], [7, 3], [9, 3]]) {
-      const [a, b, c] = [i - 1, i, i + 1].map(j => days[list[j]][k]);
-      if (Math.abs(b - (a + c) / 2) > limit) throw new Error(`${list[i]} ${COLS[k - 1]}: out of line with the days beside it`);
-    }
-  }
+  checkSmooth(days, change && iso(change));
   return { days, notes, first: iso(start), last: iso(end) };
+}
+
+// The Abrahamic Foundation's PDF: the times are real text. raw is {text, jumuah} from read-pdf
+export function parsePdf(raw) {
+  const lines = raw.text.split("\n").map(l => l.trim());
+  if (!/newhall/i.test(raw.text)) throw new Error("the address is not The Cube's");
+  const flat = raw.text.replace(/\s+/g, "").toLowerCase();
+  const head = MONTHS.flatMap((m, i) => { const f = new RegExp(`${m}(20\\d\\d)`).exec(flat); return f ? [[+f[1], i]] : []; });
+  if (head.length !== 1) throw new Error("no single month in the title");
+  const [year, month] = head[0], total = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+  const names = (lines.map(l => /^([A-Z' -]+?)(?:\s*\/\s*([A-Z' -]+?))?\s+1[45]\d\d\b/.exec(l)).find(Boolean) || []).slice(1).filter(Boolean)
+    .map(n => n.toLowerCase().replace(/(^|\s)\S/g, c => c.toUpperCase()));
+  const days = {}, change = [lastSunday(year, 2), lastSunday(year, 9)].find(t => new Date(t).getUTCMonth() === month);
+  const jumuah = raw.jumuah.map(p => p.map(t => minutes(t, "jumuah")));
+  const good = jumuah.length > 0 && jumuah.every(([k, s], i) => k < s && s - k <= 45 && (!i || k >= jumuah[i - 1][1]) && k >= 690 && s <= 960);
+  const notes = [], islamicMonth = {};
+  let prev = null, m = 0;
+  for (const l of lines) {
+    const r = /^(Mon|Tue|Wed|Thu|Fri|Sat|Sun)[a-z]*\s+(\d{1,2})\s+(\d{1,2})\s+(.*)$/.exec(l);
+    if (!r) continue;
+    const n = +r[2], t = Date.UTC(year, month, n), date = iso(t), v = r[4].replace(/["\u201C\u201D]\s*["\u201C\u201D]/g, "-").split(/\s+/);
+    if (n !== Object.keys(days).length + 1 || DAYS[new Date(t).getUTCDay()] !== r[1]) throw new Error(`${date}: the day or weekday is wrong`);
+    if (v.length !== 10) throw new Error(`${date}: ${v.length} times, not 10`);
+    const d = {};
+    ["fajr", "fajrJ", "sunrise", "zuhr", "zuhrJ", "asr", "asrJ", "sunset", "isha", "ishaJ"].forEach((c, i) => {
+      if (v[i] === "-" && !prev) throw new Error(`${date} ${c}: starts with a ditto mark`);
+      try { d[c] = v[i] === "-" ? prev[c] : minutes(v[i], c); } catch (e) { throw new Error(`${date} ${c}: ${e.message}`); }
+    });
+    const order = [d.fajr, d.fajrJ, d.sunrise, d.zuhr, d.zuhrJ, d.asr, d.asrJ, d.sunset, d.isha, d.ishaJ];
+    if (order.some((x, i) => i && x < order[i - 1])) throw new Error(`${date}: the times are not in order`);
+    if (prev && +r[3] < prev.hijri) m++;
+    d.hijri = +r[3];
+    if (names[m]) islamicMonth[date] = names[m];
+    // Same layout as the other masjid. Maghrib is prayed as it begins
+    days[date] = [d.hijri, d.fajr, d.fajrJ, d.sunrise, d.zuhr, d.asr, d.asrJ, d.sunset, d.sunset, d.isha, d.ishaJ, d.zuhrJ, 0];
+    prev = d;
+  }
+  const count = Object.keys(days).length;
+  if (count !== total) throw new Error(`${count} days, not ${total}`);
+  checkSmooth(days, change && iso(change));
+  if (!good) notes.push("PROBLEM: the Jumu'ah times could not be read");
+  const key = `${year}-${String(month + 1).padStart(2, "0")}`;
+  return { days, notes, first: `${key}-01`, last: `${key}-${total}`, info: { [key]: { jumuah: good ? jumuah : [], months: names } } };
 }
