@@ -1,5 +1,5 @@
 // Reads a PDF timetable: its text, and the Jumu'ah strip, which is a picture, by text recognition.
-// Usage: read-pdf file.pdf  ->  JSON {text, jumuah: [[khutbah, salah]]}
+// Usage: read-pdf file.pdf  ->  JSON {text, jumuah: [khutbah]}
 import AppKit
 import Foundation
 import PDFKit
@@ -17,7 +17,7 @@ page.draw(with: .mediaBox, to: ctx)
 let image = ctx.makeImage()!
 // The strip is just below the table. It is read whole and in overlapping parts, since one pass can miss small text
 var found: [(CGRect, VNRecognizedText)] = []
-for (x, width) in [(0.0, 1.0), (0.0, 0.3), (0.1, 0.3), (0.2, 0.3), (0.3, 0.3), (0.4, 0.3), (0.5, 0.3)] {
+for (x, width) in [(0.0, 1.0), (0.0, 0.3), (0.1, 0.3), (0.2, 0.3), (0.3, 0.3), (0.4, 0.3), (0.5, 0.3), (0.6, 0.4), (0.0, 0.5), (0.5, 0.5)] {
   let q = VNRecognizeTextRequest(), area = CGRect(x: x, y: 0.22, width: width, height: 0.13)
   q.recognitionLevel = .accurate; q.usesLanguageCorrection = false; q.recognitionLanguages = ["en-US"]
   q.regionOfInterest = area
@@ -27,17 +27,15 @@ for (x, width) in [(0.0, 1.0), (0.0, 0.3), (0.1, 0.3), (0.2, 0.3), (0.3, 0.3), (
     found.append((CGRect(x: area.minX + b.minX * area.width, y: b.minY, width: b.width * area.width, height: b.height), c))
   } }
 }
-func times(_ word: String) -> [(Double, String)]? {
-  let re = try! NSRegularExpression(pattern: word + #"\s*[:;.]?\s*(\d{1,2})[:.](\d{2})$"#, options: .caseInsensitive)
-  var out: [(Double, String)] = []
-  for (b, c) in found {
-    let t = c.string.trimmingCharacters(in: .whitespaces)
-    guard let m = re.firstMatch(in: t, range: NSRange(t.startIndex..., in: t)) else { continue }
-    let v = "\(t[Range(m.range(at: 1), in: t)!]):\(t[Range(m.range(at: 2), in: t)!])"
-    if let same = out.first(where: { abs($0.0 - b.midX) < 0.08 }) { if same.1 != v { return nil } } else { out.append((b.midX, v)) }
+// "JUMU'AH KHUTBAH WILL BEGIN AT 12:30PM | SECOND ... 1:30PM". Each time must be read the same way at least twice
+let re = try! NSRegularExpression(pattern: #"BEGIN\s*AT\s*(\d{1,2})[:.](\d{2})\s*PM"#, options: .caseInsensitive)
+var count: [String: Int] = [:]
+for (_, c) in found {
+  let t = c.string
+  for m in re.matches(in: t, range: NSRange(t.startIndex..., in: t)) {
+    count["\(t[Range(m.range(at: 1), in: t)!]):\(t[Range(m.range(at: 2), in: t)!])", default: 0] += 1
   }
-  return out.sorted { $0.0 < $1.0 }
 }
-let k = times("KHUTBAH") ?? [], s = times("SALAH") ?? []
-let jumuah = k.count == s.count ? zip(k, s).map { [$0.1, $1.1] } : []
+func order(_ t: String) -> Int { let p = t.split(separator: ":").map { Int($0)! }; return p[0] % 12 * 60 + p[1] }
+let jumuah = count.values.contains { $0 < 2 } ? [] : count.keys.sorted { order($0) < order($1) }
 print(String(data: try! JSONSerialization.data(withJSONObject: ["text": page.string ?? "", "jumuah": jumuah]), encoding: .utf8)!)

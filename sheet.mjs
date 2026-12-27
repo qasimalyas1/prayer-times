@@ -108,7 +108,7 @@ export function parseSheet(raw, uploaded) {
 // The Abrahamic Foundation's PDF: the times are real text. raw is {text, jumuah} from read-pdf
 export function parsePdf(raw) {
   const lines = raw.text.split("\n").map(l => l.trim());
-  if (!/newhall/i.test(raw.text)) throw new Error("the address is not The Cube's");
+  if (!/215 High Street/i.test(raw.text)) throw new Error("the address is not Masjid al-Ummah's");
   const flat = raw.text.replace(/\s+/g, "").toLowerCase();
   const head = MONTHS.flatMap((m, i) => { const f = new RegExp(`${m}(20\\d\\d)`).exec(flat); return f ? [[+f[1], i]] : []; });
   if (head.length !== 1) throw new Error("no single month in the title");
@@ -116,8 +116,8 @@ export function parsePdf(raw) {
   const names = (lines.map(l => /^([A-Z' -]+?)(?:\s*\/\s*([A-Z' -]+?))?\s+1[45]\d\d\b/.exec(l)).find(Boolean) || []).slice(1).filter(Boolean)
     .map(n => n.toLowerCase().replace(/(^|\s)\S/g, c => c.toUpperCase()));
   const days = {}, change = [lastSunday(year, 2), lastSunday(year, 9)].find(t => new Date(t).getUTCMonth() === month);
-  const jumuah = raw.jumuah.map(p => p.map(t => minutes(t, "jumuah")));
-  const good = jumuah.length > 0 && jumuah.every(([k, s], i) => k < s && s - k <= 45 && (!i || k >= jumuah[i - 1][1]) && k >= 690 && s <= 960);
+  const jumuah = raw.jumuah.map(t => minutes(t, "jumuah")); // when each khutbah begins
+  const good = jumuah.length > 0 && jumuah.every((k, i) => (!i || k >= jumuah[i - 1] + 30) && k >= 720 && k <= 930);
   const notes = [], islamicMonth = {};
   let prev = null, m = 0;
   for (const l of lines) {

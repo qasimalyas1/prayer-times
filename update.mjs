@@ -14,9 +14,10 @@ const MASJIDS = [
     wanted: m => /^image\/(jpeg|png|webp)$/.test(m.mime_type),
   },
   {
-    name: "Abrahamic Foundation, The Cube", dir: "abrahamic", reader: process.env.PDF_READER || "./read-pdf", parse: parsePdf,
-    api: `https://abrahamicfoundation.org.uk/wp-json/wp/v2/media?search=Timetable-Cube&per_page=20&${FIELDS}`,
-    wanted: m => m.mime_type === "application/pdf" && /timetable.*cube/i.test(m.source_url),
+    name: "Masjid al-Ummah, Smethwick", dir: "ummah", reader: process.env.PDF_READER || "./read-pdf", parse: parsePdf,
+    api: `https://abrahamicfoundation.org.uk/wp-json/wp/v2/media?search=Ummah&per_page=20&${FIELDS}`,
+    wanted: m => m.mime_type === "application/pdf" && /timetable.*ummah|ummah.*timetable/i.test(m.source_url),
+    page: "https://abrahamicfoundation.org.uk/services/masjid-al-ummah-sandwell/", // its Timetable button, whatever the file is called
   },
 ];
 const load = (f, d) => (existsSync(f) ? JSON.parse(readFileSync(f, "utf8")) : d);
@@ -39,7 +40,15 @@ const jobs = [];
 for (const s of MASJIDS) {
   try { // one site being down must not stop the other
     const state = load(join(s.dir, "state.json"), { seen: {} });
-    const fresh = JSON.parse(await get(s.api)).filter(m => s.wanted(m) && Date.parse(m.date) > since && !state.seen[m.source_url])
+    let found = JSON.parse(await get(s.api)).filter(s.wanted);
+    if (s.page) {
+      const link = /href="([^"]+\.pdf)"[^>]*>\s*(?:<[^>]+>\s*)*Timetable/i.exec(String(await get(s.page)));
+      if (!link) throw new Error("no Timetable link on the masjid's page");
+      const url = new URL(link[1], s.page);
+      if (url.hostname !== new URL(s.page).hostname) throw new Error("the Timetable link leaves the masjid's site");
+      found = [...found.filter(m => m.source_url !== url.href), { source_url: url.href, date: new Date().toISOString() }];
+    }
+    const fresh = found.filter(m => Date.parse(m.date) > since && !state.seen[m.source_url])
       .sort((a, b) => a.date.localeCompare(b.date)); // the newest is last, so it wins
     waiting += fresh.length;
     console.log(`${s.name}: ${fresh.length} new`);
