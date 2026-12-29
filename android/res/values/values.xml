@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="app">Al-Habib Times</string>
+  <string name="small">Al-Habib: now and next</string>
+  <string name="medium">Al-Habib: today\'s salahs</string>
+  <string name="large">Al-Habib: full day and hadith</string>
+  <color name="ink">#FFFFFF</color><color name="soft">#D8E6DD</color><color name="cream">#F7F0DC</color><color name="dark">#12301F</color><color name="green">#1F5A3D</color>
+  <style name="App" parent="@android:style/Theme.DeviceDefault.Light.DarkActionBar"><item name="android:colorPrimary">#1F5A3D</item><item name="android:colorPrimaryDark">#12301F</item><item name="android:statusBarColor">#12301F</item><item name="android:colorAccent">#1F5A3D</item></style>
+  <style name="T"><item name="android:layout_width">wrap_content</item><item name="android:layout_height">wrap_content</item><item name="android:maxLines">1</item><item name="android:ellipsize">end</item><item name="android:includeFontPadding">false</item><item name="android:textColor">@color/ink</item></style>
+  <style name="B" parent="T"><item name="android:textStyle">bold</item></style>
+</resources>

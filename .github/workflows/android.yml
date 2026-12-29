@@ -1,0 +1,44 @@
+name: Build the Android app
+on:
+  push:
+    paths: ["android/**", ".github/workflows/android.yml"]
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: android
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build
+        run: |
+          mkdir -p "$RUNNER_TEMP/out"
+          bash android/build.sh "$RUNNER_TEMP/out/unsigned.apk" ${{ github.run_number }}
+          bash android/build.sh "$RUNNER_TEMP/test.apk" ${{ github.run_number }} test
+          keytool -genkeypair -keystore "$RUNNER_TEMP/test.jks" -storepass testtest -alias t -keyalg RSA -dname CN=test
+          "$(ls -d $ANDROID_HOME/build-tools/3* | sort -V | tail -1)/apksigner" sign --ks "$RUNNER_TEMP/test.jks" --ks-pass pass:testtest "$RUNNER_TEMP/test.apk"
+      - name: Allow the virtual phone to run at full speed
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Test on a virtual phone
+        uses: reactivecircus/android-emulator-runner@v2
+        continue-on-error: true
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: bash android/test/run.sh "$RUNNER_TEMP/out" "$RUNNER_TEMP/test.apk"
+      - name: Save the unsigned app and the test results on their own branch
+        run: |
+          cd "$RUNNER_TEMP/out"
+          git init -q -b android-build
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add . && git commit -qm "Android build ${{ github.run_number }} from ${{ github.sha }}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" android-build
