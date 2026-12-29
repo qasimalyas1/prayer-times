@@ -2,13 +2,14 @@ name: Build the Android app
 on:
   push:
     paths: ["android/**", ".github/workflows/android.yml"]
-    branches: [main]
+    branches: [main, android-release]
   workflow_dispatch:
 permissions:
   contents: write
 concurrency: android
 jobs:
   build:
+    if: github.ref_name == 'main'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -42,3 +43,23 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add . && git commit -qm "Android build ${{ github.run_number }} from ${{ github.sha }}"
           git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" android-build
+  # The finished app is signed away from GitHub. This checks the signature and that it installs and opens
+  verify:
+    if: github.ref_name == 'android-release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          "$(ls -d $ANDROID_HOME/build-tools/3* | sort -V | tail -1)/apksigner" verify --verbose --print-certs --min-sdk-version 26 android/*.apk
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          script: adb install android/*.apk && adb shell am start -W -n salah.alhabib/.Main && sleep 5 && adb shell pidof salah.alhabib
+    strategy:
+      matrix:
+        api: [28, 35]

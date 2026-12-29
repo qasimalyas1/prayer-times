@@ -68,7 +68,9 @@ public class Main extends Activity {
       case 1:
         new AlertDialog.Builder(this).setTitle("Which size?").setItems(new String[]{"Small: now and next", "Medium: the salahs still to come", "Large: the full day and a hadith"}, (d, n) -> {
           AppWidgetManager w = getSystemService(AppWidgetManager.class);
-          if (!w.isRequestPinAppWidgetSupported() || !w.requestPinAppWidget(new ComponentName(this, Widget.ALL[n]), null, null))
+          Bundle look = new Bundle();
+          look.putParcelable(AppWidgetManager.EXTRA_APPWIDGET_PREVIEW, Widget.build(this, new Times(this), new String[]{"small", "medium", "large"}[n]));
+          if (!w.isRequestPinAppWidgetSupported() || !w.requestPinAppWidget(new ComponentName(this, Widget.ALL[n]), look, null))
             toast("Hold an empty part of the Home Screen, then choose Widgets and Al-Habib Times");
         }).show();
         return true;
