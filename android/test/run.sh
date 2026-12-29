@@ -34,21 +34,14 @@ settime 123010002026.00; adb shell input keyevent 3; ASR=$(python3 -c "import js
 settime 1230${ASR}2026.40; adb shell date; sleep 35; adb shell date
 adb shell dumpsys notification --noredact | grep -E "android.title=|android.text=" | grep -iE "begun|jamaat" | head -4
 adb shell cmd statusbar expand-notifications; sleep 2; shot alert; adb shell cmd statusbar collapse
-echo "== adhaan at Maghrib"
-python3 - <<'P'
-import wave,math,struct
-w=wave.open('/tmp/a.wav','w');w.setnchannels(1);w.setsampwidth(2);w.setframerate(8000)
-w.writeframes(b''.join(struct.pack('<h',int(8000*math.sin(i/3))) for i in range(8000*40)));w.close()
-P
-adb push /tmp/a.wav /data/local/tmp/a.wav >/dev/null
-U=$(adb shell stat -c %u /data/data/$P); adb shell "run-as $P sh -c 'cat > files/adhaan' < /data/local/tmp/a.wav; run-as $P ls -l files; cmd audio get-ringer-mode"
-adb shell cmd audio set-ringer-mode NORMAL 2>/dev/null; adb logcat -c
+echo "== its sound"; adb shell dumpsys notification --noredact | grep -A3 "NotificationChannel{mId='salah'" | grep -oE "mImportance=[0-9]|mSound=[^,]*" | sort | uniq -c
+echo "== alerts off gives none"
+adb shell "run-as $P cat shared_prefs/settings.xml"
+adb shell am force-stop $P; adb shell "run-as $P sed -i 's#</map>#<boolean name=\"alerts\" value=\"false\" /></map>#' shared_prefs/settings.xml"
+adb shell cmd statusbar collapse; adb shell service call notification 1 >/dev/null
+adb shell am start -W -n $P/.Main >/dev/null; sleep 3; adb shell input keyevent 3
 MAG=$(python3 -c "import json;m=json.load(open('times.json'))['days']['2026-12-30'][7];print('%02d%02d'%((m-1)//60,(m-1)%60))")
-settime 1230${MAG}2026.40; sleep 32
-adb shell dumpsys activity services $P | grep -E "ServiceRecord|isForeground" | head -4
-adb shell dumpsys audio | grep -iE "u/pid:$U|USAGE_NOTIFICATION_RINGTONE" | grep -i "state:started" | head -3
-adb shell cmd statusbar expand-notifications; sleep 2; shot adhaan; adb shell cmd statusbar collapse
-sleep 40; adb logcat -d -s alhabib:V; echo "still playing (expect none):"; adb shell dumpsys activity services $P | grep -c "ServiceRecord.*Adhaan"
+settime 1230${MAG}2026.40; sleep 32; echo "Maghrib alerts (expect 0): $(adb shell dumpsys notification --noredact | grep -c 'Maghrib has begun')"
 echo "== after a restart, the alarm is set again"
 adb reboot; adb wait-for-device; for i in $(seq 40); do [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ] && break; sleep 3; done; sleep 25
 adb shell dumpsys alarm | grep -c "$P/.Clock"

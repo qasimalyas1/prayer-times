@@ -2,12 +2,10 @@ package salah.alhabib;
 
 import android.app.*;
 import android.content.*;
-import android.media.AudioManager;
-import java.io.File;
 
 /** Wakes at each start time, at sunrise and at midnight: redraws the widgets and gives the alert. */
 public class Clock extends BroadcastReceiver {
-  static final String CHANNEL = "salah", QUIET = "adhaan";
+  static final String CHANNEL = "salah";
 
   @Override public void onReceive(Context c, Intent i) {
     alert(c);
@@ -37,27 +35,13 @@ public class Clock extends BroadcastReceiver {
     if (s.getBoolean("alerts", true)) notify(c, p.name + " has begun", "Began " + Times.show(p.begins) + (p.speech > 0 ? " · Speech " + Times.show(p.speech) : "") + " · Jamaat " + Times.show(p.jamaat));
   }
 
-  static File sound(Context c) { return new File(c.getFilesDir(), "adhaan"); }
-
-  static void notify(Context c, String title, String text) {
-    AudioManager am = c.getSystemService(AudioManager.class);
-    NotificationManager nm = c.getSystemService(NotificationManager.class);
-    // The adhaan stays silent when the phone is on silent, vibrate or Do Not Disturb
-    boolean adhaan = sound(c).exists() && am.getRingerMode() == AudioManager.RINGER_MODE_NORMAL && nm.getCurrentInterruptionFilter() <= NotificationManager.INTERRUPTION_FILTER_ALL;
-    if (adhaan) try {
-      c.startForegroundService(new Intent(c, Adhaan.class).putExtra("title", title).putExtra("text", text));
-      return;
-    } catch (RuntimeException e) { android.util.Log.w("alhabib", "adhaan not started", e); }
-    nm.notify(1, build(c, CHANNEL, title, text).setAutoCancel(true).build());
+  static void channel(Context c) {
+    c.getSystemService(NotificationManager.class).createNotificationChannel(new NotificationChannel(CHANNEL, "Prayer start times", NotificationManager.IMPORTANCE_HIGH)); // with the phone's notification sound
   }
 
-  static Notification.Builder build(Context c, String channel, String title, String text) {
-    NotificationManager nm = c.getSystemService(NotificationManager.class);
-    nm.createNotificationChannel(new NotificationChannel(CHANNEL, "Prayer start times", NotificationManager.IMPORTANCE_HIGH));
-    NotificationChannel q = new NotificationChannel(QUIET, "While the adhaan plays", NotificationManager.IMPORTANCE_HIGH);
-    q.setSound(null, null);
-    nm.createNotificationChannel(q);
-    return new Notification.Builder(c, channel).setSmallIcon(R.drawable.ic_note).setColor(0xFF1F5A3D).setContentTitle(title).setContentText(text).setShowWhen(true)
-      .setContentIntent(PendingIntent.getActivity(c, 1, new Intent(c, Main.class), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
+  static void notify(Context c, String title, String text) {
+    channel(c);
+    c.getSystemService(NotificationManager.class).notify(1, new Notification.Builder(c, CHANNEL).setSmallIcon(R.drawable.ic_note).setColor(0xFF1F5A3D).setContentTitle(title).setContentText(text).setShowWhen(true).setAutoCancel(true)
+      .setContentIntent(PendingIntent.getActivity(c, 1, new Intent(c, Main.class), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE)).build());
   }
 }
