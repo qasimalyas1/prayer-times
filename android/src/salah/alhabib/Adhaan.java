@@ -26,11 +26,12 @@ public class Adhaan extends Service {
       player.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build());
       player.setWakeMode(this, PowerManager.PARTIAL_WAKE_LOCK);
       player.setDataSource(Clock.sound(this).getPath());
-      player.setOnCompletionListener(p -> end());
+      player.setOnCompletionListener(p -> { android.util.Log.i("alhabib", "adhaan finished"); end(); });
       player.setOnErrorListener((p, a, b) -> { fallback(); return true; });
       player.prepare();
       player.start();
-    } catch (Exception e) { fallback(); }
+      android.util.Log.i("alhabib", "adhaan playing");
+    } catch (Exception e) { android.util.Log.w("alhabib", "adhaan not played: " + e); fallback(); }
     return START_NOT_STICKY;
   }
   private void fallback() { // the file cannot be played: give the ordinary alert
